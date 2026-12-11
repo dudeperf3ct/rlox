@@ -1,18 +1,25 @@
+use std::io::Write;
+
 use crate::{
     ast::{
         BinaryOp,
         Expr::{self},
-        LogicalOp, UnaryOp,
+        LogicalOp, Stmt, UnaryOp,
     },
     errors::{EvalResult, RuntimeError},
     values::Value,
 };
 
-#[derive(Debug, Clone, Copy)]
-pub struct Evaluator;
+pub struct Evaluator<W: Write> {
+    output: W,
+}
 
-impl Evaluator {
-    fn evaluate(expr: &Expr) -> EvalResult<Value> {
+impl<W: Write> Evaluator<W> {
+    pub fn new(output: W) -> Self {
+        Self { output }
+    }
+
+    fn evaluate(&self, expr: &Expr) -> EvalResult<Value> {
         match expr {
             // Types
             Expr::Nil => Ok(Value::Nil),
@@ -22,12 +29,12 @@ impl Evaluator {
             Expr::String(x) => Ok(Value::String(x.clone())),
             // Grouping
             Expr::Grouping(group) => {
-                let group_value = Evaluator::evaluate(group)?;
+                let group_value = self.evaluate(group)?;
                 Ok(group_value)
             }
             // UnaryOps
             Expr::Unary(op, right) => {
-                let right_value = Evaluator::evaluate(right)?;
+                let right_value = self.evaluate(right)?;
                 match (op, right_value) {
                     (UnaryOp::Minus, Value::Int(x)) => Ok(Value::Int(-x)),
                     (UnaryOp::Minus, Value::Float(x)) => Ok(Value::Float(-x)),
@@ -41,8 +48,8 @@ impl Evaluator {
             }
             // BinaryOps
             Expr::Binary(left, op, right) => {
-                let left_value = Evaluator::evaluate(left)?;
-                let right_value = Evaluator::evaluate(right)?;
+                let left_value = self.evaluate(left)?;
+                let right_value = self.evaluate(right)?;
                 match (op, left_value, right_value) {
                     (BinaryOp::Plus, Value::Int(left_value), Value::Int(right_value)) => {
                         Ok(Value::Int(left_value + right_value))
@@ -159,20 +166,20 @@ impl Evaluator {
             }
             Expr::Logical(left, op, right) => match op {
                 LogicalOp::And => {
-                    let left_value = Evaluator::evaluate(left)?;
+                    let left_value = self.evaluate(left)?;
                     if !left_value.is_truth() {
                         Ok(left_value)
                     } else {
-                        let right_value = Evaluator::evaluate(right)?;
+                        let right_value = self.evaluate(right)?;
                         Ok(right_value)
                     }
                 }
                 LogicalOp::Or => {
-                    let left_value = Evaluator::evaluate(left)?;
+                    let left_value = self.evaluate(left)?;
                     if left_value.is_truth() {
                         Ok(left_value)
                     } else {
-                        let right_value = Evaluator::evaluate(right)?;
+                        let right_value = self.evaluate(right)?;
                         Ok(right_value)
                     }
                 }
@@ -183,94 +190,184 @@ impl Evaluator {
         }
     }
 
-    // fn execute(stmt: &Stmt) -> EvalResult<()>
+    fn execute(&mut self, stmt: &Stmt) -> EvalResult<()> {
+        match stmt {
+            // Expression statements
+            Stmt::Expression(expr) => {
+                self.evaluate(expr)?;
+            }
+            // Print the value of statement
+            Stmt::Print(expr) => {
+                let value = self.evaluate(expr)?;
+                // Use rust write trait
+                writeln!(self.output, "{value}")
+                    .map_err(|err| RuntimeError::Error(err.to_string()))?;
+            }
+        }
+        Ok(())
+    }
 
-    // fn interpret(program: &[Stmt]) -> EvalResult<()>
+    fn interpret(&mut self, program: &[Stmt]) -> EvalResult<()> {
+        // Evaluate each statement in the program sequentially
+        for statement in program {
+            self.execute(statement)?;
+        }
+
+        Ok(())
+    }
 }
 
-// #[cfg(test)]
-// mod test {
-//     use super::*;
-//     use crate::{lexer::tokenize, parser::Parser};
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::{lexer::tokenize, parser::Parser};
 
-//     macro_rules! test_eval {
-//         ($name:ident, $source:expr, $expected:expr) => {
-//             #[test]
-//             fn $name() {
-//                 let tokens = tokenize($source).unwrap();
-//                 let mut parser = Parser::new(tokens);
-//                 let result = Evaluator::evaluate(&parser.parse().unwrap());
+    macro_rules! test_eval {
+        ($name:ident, $source:expr, $expected:expr) => {
+            #[test]
+            fn $name() {
+                let tokens = tokenize($source).unwrap();
+                let mut parser = Parser::new(tokens);
+                let evaluator = Evaluator::new(std::io::stdout());
+                let result = evaluator.evaluate(&parser.parse_expression().unwrap());
 
-//                 assert_eq!(result.unwrap(), $expected);
-//             }
-//         };
+                assert_eq!(result.unwrap(), $expected);
+            }
+        };
 
-//         (error $name:ident, $source:expr) => {
-//             #[test]
-//             fn $name() {
-//                 let tokens = tokenize($source).unwrap();
-//                 let mut parser = Parser::new(tokens);
-//                 let result = Evaluator::evaluate(&parser.parse().unwrap());
+        (error $name:ident, $source:expr) => {
+            #[test]
+            fn $name() {
+                let tokens = tokenize($source).unwrap();
+                let mut parser = Parser::new(tokens);
+                let evaluator = Evaluator::new(std::io::stdout());
+                let result = evaluator.evaluate(&parser.parse_expression().unwrap());
 
-//                 assert!(
-//                     result.is_err(),
-//                     "Expected parsing to fail for: {:?}",
-//                     $source
-//                 );
-//             }
-//         };
-//     }
+                assert!(
+                    result.is_err(),
+                    "Expected parsing to fail for: {:?}",
+                    $source
+                );
+            }
+        };
+    }
 
-//     // Types
-//     test_eval!(eval_integer_literal, "42", Value::Int(42));
-//     test_eval!(eval_float_literal, "42.0", Value::Float(42.0));
-//     test_eval!(eval_nil_literal, "nil", Value::Nil);
-//     test_eval!(eval_true_literal, "true", Value::Boolean(true));
-//     test_eval!(eval_false_literal, "false", Value::Boolean(false));
+    macro_rules! test_interpret {
+        ($name:ident, $source:expr, $expected:expr) => {
+            #[test]
+            fn $name() {
+                let tokens = tokenize($source).unwrap();
+                let mut parser = Parser::new(tokens);
+                let program = parser.parse().unwrap();
 
-//     // Binary ops
-//     test_eval!(eval_plus_int, "2+3", Value::Int(5));
-//     test_eval!(eval_plus_float, "2+3.0", Value::Float(5.0));
-//     test_eval!(
-//         eval_plus_string,
-//         r#""a"+"b""#,
-//         Value::String("ab".to_string())
-//     );
-//     test_eval!(eval_minus_int, "2-3", Value::Int(-1));
-//     test_eval!(eval_minus_float, "2-3.0", Value::Float(-1.0));
-//     test_eval!(eval_mul_int, "2*3", Value::Int(6));
-//     test_eval!(eval_mul_float, "2*3.0", Value::Float(6.0));
-//     test_eval!(eval_div_int, "2/3", Value::Int(0));
-//     // Todo assert two float within tolerance
-//     test_eval!(eval_div_float, "3/3.0", Value::Float(1.0));
-//     test_eval!(error eval_div_by_zero, "2/0.0");
-//     test_eval!(error eval_div_by_zero_both, "0/0.0");
-//     test_eval!(eval_equality, "1 != 2", Value::Boolean(true));
-//     test_eval!(eval_not_equality, "1 == 2", Value::Boolean(false));
+                let mut output = Vec::<u8>::new();
+                let mut evaluator = Evaluator::new(&mut output);
 
-//     // Grouping
-//     test_eval!(eval_grouping, "(1 + 2) * 3", Value::Int(9));
+                evaluator.interpret(&program).unwrap();
 
-//     // UnaryOps
-//     test_eval!(eval_unary_minus, "-42", Value::Int(-42));
-//     test_eval!(eval_unary_nested, "--42", Value::Int(42));
-//     test_eval!(eval_unary_not_false, "!false", Value::Boolean(true));
-//     test_eval!(eval_unary_not_true, "!true", Value::Boolean(false));
+                assert_eq!(output, $expected.as_bytes());
+            }
+        };
 
-//     // Logical
-//     test_eval!(eval_logical_and, "true and false", Value::Boolean(false));
-//     test_eval!(eval_logical_or, "true or false", Value::Boolean(true));
-//     test_eval!(
-//         eval_or_short_circuit,
-//         "true or (1 / 0 > 0)",
-//         Value::Boolean(true)
-//     );
-//     test_eval!(
-//         eval_and_short_circuit,
-//         "false and (1 / 0 > 0)",
-//         Value::Boolean(false)
-//     );
+        (error $name:ident, $source:expr, $expected:expr) => {
+            #[test]
+            fn $name() {
+                let tokens = tokenize($source).unwrap();
+                let mut parser = Parser::new(tokens);
+                let program = parser.parse().unwrap();
 
-//     // Comparison
-//     test_eval!(eval_comparison, "1 + 2 > 2", Value::Boolean(true));
-// }
+                let mut output = Vec::<u8>::new();
+                let mut evaluator = Evaluator::new(&mut output);
+
+                let result = evaluator.interpret(&program);
+
+                assert!(result.is_err());
+                assert_eq!(output, $expected.as_bytes());
+            }
+        };
+    }
+
+    // Types
+    test_eval!(eval_integer_literal, "42", Value::Int(42));
+    test_eval!(eval_float_literal, "42.0", Value::Float(42.0));
+    test_eval!(eval_nil_literal, "nil", Value::Nil);
+    test_eval!(eval_true_literal, "true", Value::Boolean(true));
+    test_eval!(eval_false_literal, "false", Value::Boolean(false));
+
+    // Binary ops
+    test_eval!(eval_plus_int, "2+3", Value::Int(5));
+    test_eval!(eval_plus_float, "2+3.0", Value::Float(5.0));
+    test_eval!(
+        eval_plus_string,
+        r#""a"+"b""#,
+        Value::String("ab".to_string())
+    );
+    test_eval!(eval_minus_int, "2-3", Value::Int(-1));
+    test_eval!(eval_minus_float, "2-3.0", Value::Float(-1.0));
+    test_eval!(eval_mul_int, "2*3", Value::Int(6));
+    test_eval!(eval_mul_float, "2*3.0", Value::Float(6.0));
+    test_eval!(eval_div_int, "2/3", Value::Int(0));
+    // Todo assert two float within tolerance
+    test_eval!(eval_div_float, "3/3.0", Value::Float(1.0));
+    test_eval!(error eval_div_by_zero, "2/0.0");
+    test_eval!(error eval_div_by_zero_both, "0/0.0");
+    test_eval!(eval_equality, "1 != 2", Value::Boolean(true));
+    test_eval!(eval_not_equality, "1 == 2", Value::Boolean(false));
+
+    // Grouping
+    test_eval!(eval_grouping, "(1 + 2) * 3", Value::Int(9));
+
+    // UnaryOps
+    test_eval!(eval_unary_minus, "-42", Value::Int(-42));
+    test_eval!(eval_unary_nested, "--42", Value::Int(42));
+    test_eval!(eval_unary_not_false, "!false", Value::Boolean(true));
+    test_eval!(eval_unary_not_true, "!true", Value::Boolean(false));
+
+    // Logical
+    test_eval!(eval_logical_and, "true and false", Value::Boolean(false));
+    test_eval!(eval_logical_or, "true or false", Value::Boolean(true));
+    test_eval!(
+        eval_or_short_circuit,
+        "true or (1 / 0 > 0)",
+        Value::Boolean(true)
+    );
+    test_eval!(
+        eval_and_short_circuit,
+        "false and (1 / 0 > 0)",
+        Value::Boolean(false)
+    );
+
+    // Comparison
+    test_eval!(eval_comparison, "1 + 2 > 2", Value::Boolean(true));
+    test_interpret!(interpret_empty_program, "", "");
+
+    test_interpret!(interpret_expression, "1 + 2;", "");
+
+    test_interpret!(interpret_print, "print 1 + 2;", "3\n");
+
+    test_interpret!(
+        interpret_multiple_statements,
+        "print 42; 1 + 2; print !false;",
+        "42\ntrue\n"
+    );
+
+    test_interpret!(
+        error interpret_stops_on_runtime_error,
+        "print 42; 1 / 0; print 100;",
+        "42\n"
+    );
+
+    #[test]
+    fn interpret_print_output() {
+        let tokens = tokenize("print 1 + 2;").unwrap();
+        let mut parser = Parser::new(tokens);
+        let program = parser.parse().unwrap();
+
+        let mut output = Vec::<u8>::new();
+
+        let mut evaluator = Evaluator::new(&mut output);
+        evaluator.interpret(&program).unwrap();
+
+        assert_eq!(output, b"3\n");
+    }
+}
