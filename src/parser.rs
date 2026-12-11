@@ -1,7 +1,7 @@
 use crate::{
     ast::{
         Expr::{self},
-        UnaryOp,
+        Stmt, UnaryOp,
     },
     errors::{ParserError, ParserResult},
     lexer::Token,
@@ -183,14 +183,73 @@ impl Parser {
         self.logic_or()
     }
 
-    // Parser convert tokens into expression
-    pub fn parse(&mut self) -> ParserResult<Expr> {
-        let ast = self.expression()?;
-        let token = self.next_token()?;
-        if token.kind != TokenKind::Eof || !self.tokens.is_empty() {
-            return Err(ParserError::ExpectExpressionFound(token.lexeme));
+    // expression_stmt -> expression ";"
+    fn expr_stmt(&mut self) -> ParserResult<Stmt> {
+        let expr = self.expression()?;
+        // We expect a semicolon here for a valid expression statement
+        self.expect(TokenKind::Semicolon, "expected ; at end of statement")?;
+        Ok(Stmt::Expression(expr))
+    }
+
+    // print_stmt -> "print" expression ";"
+    fn print_stmt(&mut self) -> ParserResult<Stmt> {
+        // We expect print keyword as first keyword
+        self.expect(
+            TokenKind::KwPrint,
+            "print statement must being with print keyword",
+        )?;
+        let expr = self.expression()?;
+        // We expect a semicolon here for a valid print statement
+        self.expect(TokenKind::Semicolon, "expected ; at end of print statement")?;
+        Ok(Stmt::Print(expr))
+    }
+
+    // statement -> expression_stmt | print_stmt
+    fn stmt(&mut self) -> ParserResult<Stmt> {
+        // Dispatcher
+        match self.peek() {
+            Some(tok) => match tok.kind {
+                TokenKind::KwPrint => self.print_stmt(),
+                _ => self.expr_stmt(),
+            },
+            None => Err(ParserError::MissingToken),
         }
-        Ok(ast)
+    }
+
+    // program -> statement* EOF
+    fn program(&mut self) -> ParserResult<Vec<Stmt>> {
+        let mut pgm: Vec<Stmt> = Vec::new();
+
+        while let Some(token) = self.peek() {
+            // All valid program should end with EOF token
+            if token.kind == TokenKind::Eof {
+                break;
+            } else {
+                let statement = self.stmt()?;
+                pgm.push(statement);
+            }
+        }
+        self.expect(TokenKind::Eof, "expected EOF at end of the program")?;
+        // There should be nothing after EOF
+        if let Some(token) = self.peek() {
+            return Err(ParserError::UnexpectedToken(
+                token.clone(),
+                "Unexpected token after EOF".into(),
+            ));
+        }
+        Ok(pgm)
+    }
+
+    pub fn parse_expression(&mut self) -> ParserResult<Expr> {
+        let expr = self.expression()?;
+        self.expect(TokenKind::Eof, "expected EOF after expression")?;
+
+        Ok(expr)
+    }
+
+    // Parser program
+    pub fn parse(&mut self) -> ParserResult<Vec<Stmt>> {
+        self.program()
     }
 }
 
@@ -199,7 +258,33 @@ mod tests {
     use super::*;
     use crate::lexer::tokenize;
 
-    macro_rules! test_parse {
+    macro_rules! test_parse_expr {
+        ($name:ident, $source:expr, $expected:expr) => {
+            #[test]
+            fn $name() {
+                let tokens = tokenize($source).unwrap();
+                let mut parser = Parser::new(tokens);
+
+                assert_eq!(parser.parse_expression().unwrap(), $expected);
+            }
+        };
+
+        (error $name:ident, $source:expr) => {
+            #[test]
+            fn $name() {
+                let tokens = tokenize($source).unwrap();
+                let mut parser = Parser::new(tokens);
+
+                assert!(
+                    parser.parse_expression().is_err(),
+                    "Expected parsing to fail for: {:?}",
+                    $source
+                );
+            }
+        };
+    }
+
+    macro_rules! test_parse_program {
         ($name:ident, $source:expr, $expected:expr) => {
             #[test]
             fn $name() {
@@ -218,7 +303,7 @@ mod tests {
 
                 assert!(
                     parser.parse().is_err(),
-                    "Expected parsing to fail for: {:?}",
+                    "Expected program parsing to fail for: {:?}",
                     $source
                 );
             }
@@ -237,47 +322,47 @@ mod tests {
         Expr::Unary(op, Box::new(expr))
     }
 
-    test_parse!(error parse_missing_operand, "1 +");
+    test_parse_expr!(error parse_missing_operand, "1 +");
 
-    test_parse!(error parse_missing_left_operand, "* 2");
+    test_parse_expr!(error parse_missing_left_operand, "* 2");
 
-    test_parse!(error parse_consecutive_literals, "1 2");
+    test_parse_expr!(error parse_consecutive_literals, "1 2");
 
-    test_parse!(error parse_invalid_operator_sequence, "1 + * 2");
+    test_parse_expr!(error parse_invalid_operator_sequence, "1 + * 2");
 
-    test_parse!(error parse_empty_expression, "");
+    test_parse_expr!(error parse_empty_expression, "");
 
-    test_parse!(
+    test_parse_expr!(
         parse_string,
         r#""hello world""#,
         Expr::String("hello world".to_string())
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_unary_minus,
         "-42",
         unary(UnaryOp::Minus, Expr::Int(42))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_nested_unary,
         "--42",
         unary(UnaryOp::Minus, unary(UnaryOp::Minus, Expr::Int(42)))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_not_and_minus,
         "!-42",
         unary(UnaryOp::Not, unary(UnaryOp::Minus, Expr::Int(42)))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_addition,
         "1 + 2",
         binary(Expr::Int(1), TokenKind::Plus, Expr::Int(2))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_addition_string,
         r#""a"+"b""#,
         binary(
@@ -287,13 +372,13 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_multiplication,
         "2 * 3",
         binary(Expr::Int(2), TokenKind::Star, Expr::Int(3))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_left_associativity,
         "10 - 5 - 2",
         binary(
@@ -303,7 +388,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_operator_precedence,
         "1 + 2 * 3",
         binary(
@@ -313,7 +398,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_operator_precedence_reverse,
         "1 * 2 + 3",
         binary(
@@ -323,7 +408,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_grouping,
         "(1 + 2) * 3",
         binary(
@@ -337,7 +422,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_grouping_overrides_precedence,
         "1 * (2 + 3)",
         binary(
@@ -351,7 +436,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_nested_grouping,
         "((1 + 2))",
         Expr::Grouping(Box::new(Expr::Grouping(Box::new(binary(
@@ -361,37 +446,37 @@ mod tests {
         )))))
     );
 
-    test_parse!(error parse_invalid_group, "(1 + 2");
+    test_parse_expr!(error parse_invalid_group, "(1 + 2");
 
-    test_parse!(error parse_empty_group, "()");
+    test_parse_expr!(error parse_empty_group, "()");
 
-    test_parse!(error parse_extra_closing_paren, "(1 + 2))");
+    test_parse_expr!(error parse_extra_closing_paren, "(1 + 2))");
 
-    test_parse!(error parse_missing_inner_paren, "((1 + 2)");
+    test_parse_expr!(error parse_missing_inner_paren, "((1 + 2)");
 
-    test_parse!(parse_true_literal, "true", Expr::Boolean(true));
+    test_parse_expr!(parse_true_literal, "true", Expr::Boolean(true));
 
-    test_parse!(parse_false_literal, "false", Expr::Boolean(false));
+    test_parse_expr!(parse_false_literal, "false", Expr::Boolean(false));
 
-    test_parse!(parse_nil_literal, "nil", Expr::Nil);
+    test_parse_expr!(parse_nil_literal, "nil", Expr::Nil);
 
-    test_parse!(parse_integer, "42", Expr::Int(42));
+    test_parse_expr!(parse_integer, "42", Expr::Int(42));
 
-    test_parse!(parse_float, "3.14", Expr::Float(3.14));
+    test_parse_expr!(parse_float, "3.14", Expr::Float(3.14));
 
-    test_parse!(
+    test_parse_expr!(
         parse_unary_boolean,
         "!false",
         unary(UnaryOp::Not, Expr::Boolean(false))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_comparison_greater_than,
         "3 > 2",
         binary(Expr::Int(3), TokenKind::Gt, Expr::Int(2))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_comparison_precedence,
         "1 + 2 >= 3 * 4",
         binary(
@@ -401,7 +486,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_comparison_chained,
         "1 < 2 <= 3",
         binary(
@@ -411,24 +496,24 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         error parse_comparison_missing_operand,
         "1 >"
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_equality,
         "true == false",
         binary(Expr::Boolean(true), TokenKind::EqEq, Expr::Boolean(false))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_no_equality,
         "true != false",
         binary(Expr::Boolean(true), TokenKind::BangEq, Expr::Boolean(false))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_equality_precedence,
         "1 + 2 > 3 == false",
         binary(
@@ -442,7 +527,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_nested_equality_precedence,
         "1 + 2 > (3 * 4) == false",
         binary(
@@ -460,7 +545,7 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_equality_left_associativity,
         "1 == 2 != 3",
         binary(
@@ -470,24 +555,24 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         error parse_equality_missing_operand,
         "1 =="
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_logical_and,
         "true and false",
         logical(Expr::Boolean(true), TokenKind::KwAnd, Expr::Boolean(false))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_logical_or,
         "true or false",
         logical(Expr::Boolean(true), TokenKind::KwOr, Expr::Boolean(false))
     );
 
-    test_parse!(
+    test_parse_expr!(
         parse_logical_precedence,
         "true or false and true",
         logical(
@@ -497,8 +582,43 @@ mod tests {
         )
     );
 
-    test_parse!(
+    test_parse_expr!(
         error parse_logical_missing_operand,
         "true and"
+    );
+
+    test_parse_program!(
+        parse_expression_statement,
+        "42;",
+        vec![Stmt::Expression(Expr::Int(42))]
+    );
+
+    test_parse_program!(
+        parse_print_statement,
+        "print 42;",
+        vec![Stmt::Print(Expr::Int(42))]
+    );
+
+    test_parse_program!(
+        parse_print_expression,
+        "print 1 + 2;",
+        vec![Stmt::Print(binary(
+            Expr::Int(1),
+            TokenKind::Plus,
+            Expr::Int(2)
+        ))]
+    );
+
+    test_parse_program!(
+        parse_multiple_statements,
+        "print 42; 10;",
+        vec![Stmt::Print(Expr::Int(42)), Stmt::Expression(Expr::Int(10))]
+    );
+
+    test_parse_program!(parse_empty_program, "", vec![]);
+
+    test_parse_program!(
+        error parse_missing_semicolon,
+        "print 42"
     );
 }

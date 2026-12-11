@@ -100,3 +100,9 @@ pub enum Expr {
     Grouping(Box<Expr>),
     Logical(Box<Expr>, LogicalOp, Box<Expr>),
 }
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Stmt {
+    Expression(Expr),
+    Print(Expr),
+}

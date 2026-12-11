@@ -54,6 +54,9 @@ pub enum ParserError {
 
     #[error("Error {0}.")]
     MissingTokenMsg(String),
+
+    #[error("Error {0}.")]
+    UnexpectedTokenAfterEof(Token),
 }
 
 #[derive(Debug, Error)]
