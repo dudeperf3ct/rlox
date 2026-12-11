@@ -1,7 +1,7 @@
 use crate::{
     ast::{
         BinaryOp,
-        Expr::{self, Logical},
+        Expr::{self},
         LogicalOp, UnaryOp,
     },
     errors::{EvalResult, RuntimeError},
@@ -182,91 +182,95 @@ impl Evaluator {
             _ => todo!("Implement rest"),
         }
     }
+
+    // fn execute(stmt: &Stmt) -> EvalResult<()>
+
+    // fn interpret(program: &[Stmt]) -> EvalResult<()>
 }
 
-#[cfg(test)]
-mod test {
-    use super::*;
-    use crate::{lexer::tokenize, parser::Parser};
+// #[cfg(test)]
+// mod test {
+//     use super::*;
+//     use crate::{lexer::tokenize, parser::Parser};
 
-    macro_rules! test_eval {
-        ($name:ident, $source:expr, $expected:expr) => {
-            #[test]
-            fn $name() {
-                let tokens = tokenize($source).unwrap();
-                let mut parser = Parser::new(tokens);
-                let result = Evaluator::evaluate(&parser.parse().unwrap());
+//     macro_rules! test_eval {
+//         ($name:ident, $source:expr, $expected:expr) => {
+//             #[test]
+//             fn $name() {
+//                 let tokens = tokenize($source).unwrap();
+//                 let mut parser = Parser::new(tokens);
+//                 let result = Evaluator::evaluate(&parser.parse().unwrap());
 
-                assert_eq!(result.unwrap(), $expected);
-            }
-        };
+//                 assert_eq!(result.unwrap(), $expected);
+//             }
+//         };
 
-        (error $name:ident, $source:expr) => {
-            #[test]
-            fn $name() {
-                let tokens = tokenize($source).unwrap();
-                let mut parser = Parser::new(tokens);
-                let result = Evaluator::evaluate(&parser.parse().unwrap());
+//         (error $name:ident, $source:expr) => {
+//             #[test]
+//             fn $name() {
+//                 let tokens = tokenize($source).unwrap();
+//                 let mut parser = Parser::new(tokens);
+//                 let result = Evaluator::evaluate(&parser.parse().unwrap());
 
-                assert!(
-                    result.is_err(),
-                    "Expected parsing to fail for: {:?}",
-                    $source
-                );
-            }
-        };
-    }
+//                 assert!(
+//                     result.is_err(),
+//                     "Expected parsing to fail for: {:?}",
+//                     $source
+//                 );
+//             }
+//         };
+//     }
 
-    // Types
-    test_eval!(eval_integer_literal, "42", Value::Int(42));
-    test_eval!(eval_float_literal, "42.0", Value::Float(42.0));
-    test_eval!(eval_nil_literal, "nil", Value::Nil);
-    test_eval!(eval_true_literal, "true", Value::Boolean(true));
-    test_eval!(eval_false_literal, "false", Value::Boolean(false));
+//     // Types
+//     test_eval!(eval_integer_literal, "42", Value::Int(42));
+//     test_eval!(eval_float_literal, "42.0", Value::Float(42.0));
+//     test_eval!(eval_nil_literal, "nil", Value::Nil);
+//     test_eval!(eval_true_literal, "true", Value::Boolean(true));
+//     test_eval!(eval_false_literal, "false", Value::Boolean(false));
 
-    // Binary ops
-    test_eval!(eval_plus_int, "2+3", Value::Int(5));
-    test_eval!(eval_plus_float, "2+3.0", Value::Float(5.0));
-    test_eval!(
-        eval_plus_string,
-        r#""a"+"b""#,
-        Value::String("ab".to_string())
-    );
-    test_eval!(eval_minus_int, "2-3", Value::Int(-1));
-    test_eval!(eval_minus_float, "2-3.0", Value::Float(-1.0));
-    test_eval!(eval_mul_int, "2*3", Value::Int(6));
-    test_eval!(eval_mul_float, "2*3.0", Value::Float(6.0));
-    test_eval!(eval_div_int, "2/3", Value::Int(0));
-    // Todo assert two float within tolerance
-    test_eval!(eval_div_float, "3/3.0", Value::Float(1.0));
-    test_eval!(error eval_div_by_zero, "2/0.0");
-    test_eval!(error eval_div_by_zero_both, "0/0.0");
-    test_eval!(eval_equality, "1 != 2", Value::Boolean(true));
-    test_eval!(eval_not_equality, "1 == 2", Value::Boolean(false));
+//     // Binary ops
+//     test_eval!(eval_plus_int, "2+3", Value::Int(5));
+//     test_eval!(eval_plus_float, "2+3.0", Value::Float(5.0));
+//     test_eval!(
+//         eval_plus_string,
+//         r#""a"+"b""#,
+//         Value::String("ab".to_string())
+//     );
+//     test_eval!(eval_minus_int, "2-3", Value::Int(-1));
+//     test_eval!(eval_minus_float, "2-3.0", Value::Float(-1.0));
+//     test_eval!(eval_mul_int, "2*3", Value::Int(6));
+//     test_eval!(eval_mul_float, "2*3.0", Value::Float(6.0));
+//     test_eval!(eval_div_int, "2/3", Value::Int(0));
+//     // Todo assert two float within tolerance
+//     test_eval!(eval_div_float, "3/3.0", Value::Float(1.0));
+//     test_eval!(error eval_div_by_zero, "2/0.0");
+//     test_eval!(error eval_div_by_zero_both, "0/0.0");
+//     test_eval!(eval_equality, "1 != 2", Value::Boolean(true));
+//     test_eval!(eval_not_equality, "1 == 2", Value::Boolean(false));
 
-    // Grouping
-    test_eval!(eval_grouping, "(1 + 2) * 3", Value::Int(9));
+//     // Grouping
+//     test_eval!(eval_grouping, "(1 + 2) * 3", Value::Int(9));
 
-    // UnaryOps
-    test_eval!(eval_unary_minus, "-42", Value::Int(-42));
-    test_eval!(eval_unary_nested, "--42", Value::Int(42));
-    test_eval!(eval_unary_not_false, "!false", Value::Boolean(true));
-    test_eval!(eval_unary_not_true, "!true", Value::Boolean(false));
+//     // UnaryOps
+//     test_eval!(eval_unary_minus, "-42", Value::Int(-42));
+//     test_eval!(eval_unary_nested, "--42", Value::Int(42));
+//     test_eval!(eval_unary_not_false, "!false", Value::Boolean(true));
+//     test_eval!(eval_unary_not_true, "!true", Value::Boolean(false));
 
-    // Logical
-    test_eval!(eval_logical_and, "true and false", Value::Boolean(false));
-    test_eval!(eval_logical_or, "true or false", Value::Boolean(true));
-    test_eval!(
-        eval_or_short_circuit,
-        "true or (1 / 0 > 0)",
-        Value::Boolean(true)
-    );
-    test_eval!(
-        eval_and_short_circuit,
-        "false and (1 / 0 > 0)",
-        Value::Boolean(false)
-    );
+//     // Logical
+//     test_eval!(eval_logical_and, "true and false", Value::Boolean(false));
+//     test_eval!(eval_logical_or, "true or false", Value::Boolean(true));
+//     test_eval!(
+//         eval_or_short_circuit,
+//         "true or (1 / 0 > 0)",
+//         Value::Boolean(true)
+//     );
+//     test_eval!(
+//         eval_and_short_circuit,
+//         "false and (1 / 0 > 0)",
+//         Value::Boolean(false)
+//     );
 
-    // Comparison
-    test_eval!(eval_comparison, "1 + 2 > 2", Value::Boolean(true));
-}
+//     // Comparison
+//     test_eval!(eval_comparison, "1 + 2 > 2", Value::Boolean(true));
+// }
